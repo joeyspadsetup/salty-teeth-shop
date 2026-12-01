@@ -19,6 +19,26 @@ if (!isConfigured) {
   initAdmin();
 }
 
+// iPhone photos can be 2-4MB straight off the camera, which loads slowly
+// (and can look "broken" mid-load) on a shopper's phone. Downscale to a
+// max 1600px edge and re-encode as JPEG before upload.
+async function compressImage(file, maxDimension = 1600, quality = 0.82) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+  const width = Math.round(bitmap.width * scale);
+  const height = Math.round(bitmap.height * scale);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, width, height);
+
+  const blob = await new Promise((resolve) =>
+    canvas.toBlob(resolve, 'image/jpeg', quality)
+  );
+  return blob.size < file.size ? blob : file;
+}
+
 async function initAdmin() {
   const { initializeApp } = await import('https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js');
   const { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } =
@@ -80,9 +100,10 @@ async function initAdmin() {
     try {
       let photoURL = '';
       if (file) {
+        const uploadFile = await compressImage(file);
         const path = `products/${Date.now()}-${file.name}`;
         const storageRef = ref(storage, path);
-        const uploadTask = uploadBytesResumable(storageRef, file);
+        const uploadTask = uploadBytesResumable(storageRef, uploadFile);
 
         photoURL = await new Promise((resolve, reject) => {
           progressBar.style.display = 'block';
